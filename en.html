@@ -750,7 +750,9 @@ async function lmeAuthMe(){ const t=lmeToken(); if(!t) return null; try{ const d
    looking at the new build or a cached old one. It now sits in the More menu,
    under the account, with a button that refetches the app and clears the
    cache. */
-window.LME_VERSJON = '20260905.0338';
+/* MÅ være lik version.json og CACHE_VERSION i sw.js. Bytt alle fire
+   samtidig, og kjør node scripts/sjekk-versjon.mjs. */
+window.LME_VERSJON = '20261206.1200';
 /* The installed app has its own cache, separate from the browser, and on
    iPhone it is not cleared by refreshing the page in Safari. So you can be
    sitting on an old build without knowing, and bugs I have fixed look like
