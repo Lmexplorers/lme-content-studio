@@ -4539,14 +4539,14 @@ async function blotatoPublish({text, mediaUrls, scheduledTime, mediaName, target
     const finnes=beholdt[i];
     /* One image: the LME route wins, it is direct and free. Several images:
        Blotato wins, because the LME route to Meta posts only one image. */
-    const foretrekk = flereBilder ? (a.src!=='lme' && finnes.src==='lme')
-                                  : (a.src==='lme' && finnes.src!=='lme');
+    /* LME-veien vinner alltid: Blotato er tatt ut (12. desember 2026), og
+       plattformens ko tar ogsaa karuseller. */
+    const foretrekk = a.src==='lme' && finnes.src!=='lme';
     if(foretrekk) beholdt[i]=a;
   });
   accounts=beholdt;
   if(!accounts.length) return {ok:false, error:'Missing account. Pick at least one account in Settings.'};
   // Blotato-nokkelen trengs bare for kontoer som IKKE gaar gjennom LME.
-  if(accounts.some(a=>a.src!=='lme') && !_syncBlotatoKey()) return {ok:false, error:'Missing Blotato key. Add it in Settings.'};
   try{
     const res=await fetch('/api/publish',{
       method:'POST',

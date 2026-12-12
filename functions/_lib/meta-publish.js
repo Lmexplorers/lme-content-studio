@@ -224,7 +224,7 @@ export async function publiserTil(env, konto, post) {
  * Feltnavnene må stemme med det plattformen leser: when, targets, text,
  * imageUrl, videoUrl, kind, status.
  */
-export async function planleggTil(env, email, { nar, mal, tekst, mediaUrl, erVideo, kind }) {
+export async function planleggTil(env, email, { nar, mal, tekst, mediaUrl, erVideo, kind, bilder }) {
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
   const post = {
     id: id,
@@ -233,6 +233,8 @@ export async function planleggTil(env, email, { nar, mal, tekst, mediaUrl, erVid
     imageUrl: erVideo ? "" : (mediaUrl || ""),
     videoUrl: erVideo ? (mediaUrl || "") : "",
     kind: kind || "post",
+    /* Flere bilder gir en karusell (runPlan i lme-platform leser images). */
+    images: !erVideo && Array.isArray(bilder) && bilder.length > 1 ? bilder : undefined,
     targets: mal,
     status: "planlagt",
     kilde: "autopilot",
