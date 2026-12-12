@@ -179,11 +179,29 @@ export async function onRequestPost(context) {
    *
    * Blotato-kontoer gaar som for, og er veien til TikTok og resten. */
   const lmeKontoer = accounts.filter((a) => a.src === "lme");
-  const blKontoer = accounts.filter((a) => a.src !== "lme");
+  let blKontoer = accounts.filter((a) => a.src !== "lme");
 
-  let lmeResultater = [];
+  /* Eierens Instagram, Facebook, Bluesky og TikTok gaar ALDRI gjennom
+     Blotato (Renate 11. og 12. desember 2026: "Det skal ikke postes via
+     Blotato lenger!" og "LME Autopilot. Posting derfra maa fikses, der staar
+     nok fortsatt Blotato"). Instagram og Facebook gaar via kontoene som er
+     koblet til paa lmexplorers.com/planlegger. Samme regel som
+     PLATTFORMENS_EGNE i lme-platform. */
+  let sperret = [];
+  if (tilgang.email && erEierEpost(tilgang.email, env)) {
+    const EGNE = ["instagram", "facebook", "bluesky", "tiktok"];
+    sperret = blKontoer.filter((a) => EGNE.includes(a.platform)).map((a) => ({
+      accountId: a.id, platform: a.platform, ok: false,
+      error: a.platform === "instagram" || a.platform === "facebook"
+        ? "Gaar ikke via Blotato lenger. Velg kontoen som er koblet til via LME (lmexplorers.com/planlegger)."
+        : "Gaar ikke via Blotato lenger. " + (a.platform === "tiktok" ? "TikTok" : "Bluesky") + " publiseres fra plattformen paa lmexplorers.com.",
+    }));
+    blKontoer = blKontoer.filter((a) => !EGNE.includes(a.platform));
+  }
+
+  let lmeResultater = sperret;
   if (lmeKontoer.length) {
-    lmeResultater = await publiserViaLME(env, tilgang.email, lmeKontoer, b, contentKind);
+    lmeResultater = sperret.concat(await publiserViaLME(env, tilgang.email, lmeKontoer, b, contentKind));
   }
   if (!blKontoer.length) return oppsummer(lmeResultater, !!b.scheduledTime);
 
