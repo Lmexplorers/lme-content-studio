@@ -1,21 +1,22 @@
 /**
- * LME Autopilot — publisering gjennom plattformens egen ko (ikke Blotato).
+ * LME Autopilot — publisering gjennom plattformens egen ko.
  *
  * Kontrollerbar publiserings-motor.
- * Klienten sender Blotato-nokkel + post-data hit; vi laster opp media til
- * Blotato og publiserer. Auto-deployes med Pages, sa den kan feilsokes/rettes.
+ * Klienten sender token + post-data hit; innlegget legges i plattformens
+ * egen ko (splan i den delte KV-en), og plattformens /api/cron/social
+ * publiserer det derfra. Ingen ekstern publiseringstjeneste er involvert.
+ * Auto-deployes med Pages, sa den kan feilsokes/rettes.
  *
  * POST /api/publish
  *  {
- *    blotatoKey: "...",                 // brukerens Blotato API-nokkel (fra appens innstillinger)
- *    accountId: "123",                  // Blotato-konto-id for plattformen
- *    targetType: "instagram",           // instagram|facebook|tiktok|youtube|linkedin|pinterest|threads|twitter|bluesky
+ *    token: "...",                       // kundens innloggingstoken
+ *    accounts: [{ id, platform, name, src }],  // kontoer koblet til via LME (lmexplorers.com/planlegger)
  *    text: "bildetekst ...",
- *    mediaUrls: ["https://offentlig-url-til-bilde-eller-video"],  // valgfritt, kilde-URLer Blotato henter og re-hoster
- *    target: { ... },                   // valgfrie ekstra plattform-felt (pageId, title, privacy ...)
+ *    mediaUrls: ["https://offentlig-url-til-bilde-eller-video"],  // valgfritt; data-URI-er lagres og serveres av plattformen
+ *    target: { ... },                    // valgfrie ekstra plattform-felt (pageId, title, privacy ...)
  *    scheduledTime: "2026-07-01T09:00:00Z"  // valgfritt
  *  }
- *  -> { ok, postId?, blotato? } eller { error, detail, status }
+ *  -> { ok, results } eller { error, detail, status }
  */
 
 import {
@@ -36,8 +37,9 @@ function json(o, s) {
  * abonnementet, ikke med en gratis konto. Sjekken ligger HER, pa serveren,
  * og ikke bare i knappen: en las som bare finnes i nettleseren er ingen las.
  *
- * Kunden bruker sin EGEN Blotato-nokkel uansett, sa dette koster ikke LME
- * noe. Det er nettopp derfor det kan folge med et engangskjop.
+ * Publiseringen gaar gjennom plattformens egen ko, sa dette koster ikke
+ * LME noe per innlegg. Det er nettopp derfor det kan folge med et
+ * engangskjop.
  *
  * Er ikke innloggingen satt opp i det hele tatt (ACCOUNTS_KV eller
  * AUTH_SECRET mangler), slipper vi gjennom. Da er dette et oppsett uten
@@ -137,14 +139,12 @@ export async function onRequestPost(context) {
 
   const contentKind = b.contentKind || ""; // 'story' | 'reel' | 'post'
 
-  /* Blotato er tatt ut av Autopilot (Renate 12. desember 2026: "LME Autopilot.
-     Posting derfra maa fikses, der staar nok fortsatt Blotato", og "Ja sa jo
-     det!" til aa ta Blotato helt ut; ingen kunder bruker Autopilot).
-     Alt gaar gjennom plattformens egen ko (splan:<e-post>), som
-     /api/cron/social i lme-platform publiserer hvert femte minutt:
-     Instagram og Facebook via kontoene koblet til paa
-     lmexplorers.com/planlegger (karusell ogsaa), TikTok og Bluesky fra
-     plattformen. Andre plattformer gaar ikke fra Autopilot lenger. */
+  /* Bare kontoer koblet til gjennom plattformen gaar herfra. Alt gaar
+     gjennom plattformens egen ko (splan:<e-post>), som /api/cron/social i
+     lme-platform publiserer hvert femte minutt: Instagram og Facebook via
+     kontoene koblet til paa lmexplorers.com/planlegger (karusell ogsaa),
+     TikTok og Bluesky fra plattformen. Andre plattformer gaar ikke fra
+     Autopilot. */
   const avvist = [];
   const mal = [];
   for (const a of accounts) {
@@ -154,8 +154,8 @@ export async function onRequestPost(context) {
     avvist.push({
       accountId: a.id, platform: a.platform, ok: false,
       error: a.platform === "instagram" || a.platform === "facebook"
-        ? "Blotato er tatt ut. Velg kontoen som er koblet til via LME (lmexplorers.com/planlegger)."
-        : "Blotato er tatt ut, og " + a.platform + " gaar ikke fra Autopilot lenger.",
+        ? "Denne kontoen kan ikke brukes lenger. Velg kontoen som er koblet til via LME (lmexplorers.com/planlegger)."
+        : a.platform + " gaar ikke fra Autopilot lenger.",
     });
   }
   if (!mal.length) return oppsummer(avvist, !!b.scheduledTime);

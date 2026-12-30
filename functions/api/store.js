@@ -5,14 +5,14 @@
  * POST /api/store  { action:"load", token, slot }          -> { ok, data }
  * POST /api/store  { action:"save", token, slot, data }    -> { ok }
  *
- * "slot" er f.eks. "settings" (Blotato-nøkkel m.m.) eller "stories" (story-lageret).
+ * "slot" er f.eks. "settings" eller "stories" (story-lageret).
  * Krever samme KV-binding og AUTH_SECRET som /api/auth.
  *
  * ==========================================================================
  * HEMMELIGHETER KRYPTERES FØR DE LAGRES
  * ==========================================================================
  * "settings" er ikke vanlige innstillinger. Der ligger kundenes egne
- * API-nøkler: Claude, OpenAI, Gemini og Blotato. En API-nøkkel henger
+ * API-nøkler: Claude, OpenAI og Gemini. En API-nøkkel henger
  * sammen med kundens kort, så den som får tak i den, kan generere for
  * hennes regning.
  *

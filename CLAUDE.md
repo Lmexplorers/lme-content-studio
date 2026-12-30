@@ -1,5 +1,14 @@
 # LME Content Studio — arbeidsregler
 
+## Ingen eksterne publiseringstjenester
+
+All posting skjer direkte fra plattformen, aldri via Blotato eller andre
+eksterne postetjenester. Autopilot publiserer gjennom plattformens egen kø
+(`splan` i den delte KV-en, publisert av `/api/cron/social` i lme-platform),
+med kontoene kunden har koblet til på lmexplorers.com/planlegger. Ikke legg
+inn nye nøkkelfelter, konto-hentere eller instruksjoner som ber kunden om en
+ekstern publiseringstjeneste.
+
 ## Alltid publiser, med en gang
 
 Arbeid som er ferdig og verifisert skal ut med en gang. Ikke vent på klarsignal.

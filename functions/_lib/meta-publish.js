@@ -2,9 +2,9 @@
  * LME Autopilot — publisering gjennom LMEs egen Metakobling.
  *
  * HVORFOR DENNE FINNES
- * Autopilot publiserte bare gjennom kundens egen Blotato-konto, og Blotato
- * tar betalt for API-tilgang. Da måtte hver kunde kjøpe et abonnement til
- * for at appen skulle gjøre det den heter, altså legge ut av seg selv.
+ * Autopilot publiserte opprinnelig gjennom en ekstern betalt
+ * publiseringstjeneste, der hver kunde måtte kjøpe et abonnement til for
+ * at appen skulle gjøre det den heter, altså legge ut av seg selv.
  * Renate sa nei til det 1. september 2026: det skal ikke finnes en versjon
  * av Autopilot som ikke går på auto.
  *
@@ -14,9 +14,9 @@
  * `social:<e-post>`. Appen og plattformen deler KV-navnerom (ACCOUNTS_KV er
  * det samme som BUILDER_KV), så Autopilot kan bruke den samme koblingen.
  *
- * Resultat: Instagram og Facebook virker uten Blotato. Blotato er fortsatt
- * veien til TikTok og de andre, for dem har ikke plattformen egen kobling
- * til ennå.
+ * Resultat: Instagram og Facebook publiseres direkte herfra, og TikTok og
+ * Bluesky går gjennom plattformens egen kø. Ingen ekstern
+ * publiseringstjeneste er involvert.
  *
  * MEDIA
  * Meta henter mediet selv, og krever derfor en offentlig URL. Data-URI-er
@@ -121,7 +121,7 @@ export async function offentligMedia(env, kilde) {
   catch (e) { return { ok: false, error: "Klarte ikke å lese mediet." }; }
   if (!bytes.length) return { ok: false, error: "Tom mediafil." };
   if (bytes.length > MAKS_MEDIA) {
-    return { ok: false, error: "Filen er for stor til å publiseres direkte (over 24 MB). Kort ned videoen, eller publiser den gjennom Blotato." };
+    return { ok: false, error: "Filen er for stor til å publiseres direkte (over 24 MB). Kort ned videoen, eller publiser den direkte i kanalen." };
   }
 
   const id = crypto.randomUUID().replace(/-/g, "");
