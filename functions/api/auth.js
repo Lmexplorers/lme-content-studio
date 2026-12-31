@@ -68,6 +68,66 @@ async function verifyToken(env, token) {
 function normEmail(e) { return String(e || "").trim().toLowerCase(); }
 function validEmail(e) { return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e); }
 
+/* ---- Grense for hvor mange kodemailer som sendes (31. desember 2026)
+   Samme grense som plattformen fikk samme dag, av samme grunn: et skript
+   bestilte innloggingskoder om og om igjen med Renates adresser, og denne
+   appens innlogging hadde ingen grense i det hele tatt. Hoeyst 3 koder per
+   e-postadresse per time og hoeyst 10 per IP-adresse per time, i vinduer
+   paa en klokketime. Noekkelmoensteret er det samme som i plattformens
+   auth, og ACCOUNTS_KV er samme navnerom som plattformens BUILDER_KV,
+   saa tellerne deles der noekkelen er lik.
+
+   Plus-adressering (navn+tag@...) skal ikke gi nytt budsjett, saa
+   grensen telles paa adressen uten +tag. Selve koden sendes fortsatt
+   til adressen akkurat slik den ble skrevet.
+
+   Telleren er fail-open, som paa plattformen: svarer ikke KV, slipper
+   sendingen gjennom. En teller skal aldri bli grunnen til at Renate
+   ikke kommer inn i sin egen app.
+
+   Naar grensen er naadd, svarer endepunktet NOEYTRALT, noeyaktig som
+   naar koden gikk ut ({ ok: true, sent: true }), men ingen kode lages
+   og ingen e-post sendes. */
+const KODEGRENSE_PER_EPOST = 3;
+const KODEGRENSE_PER_IP = 10;
+function kodeGrenseVindu() { return Math.floor(Date.now() / 3600000); }
+function klientIp(request) {
+  const ip = request.headers.get("CF-Connecting-IP") ||
+             request.headers.get("X-Forwarded-For") || "";
+  return String(ip).split(",")[0].trim() || "ukjent";
+}
+function grenseEpost(email) {
+  const at = email.lastIndexOf("@");
+  if (at < 0) return email;
+  return email.slice(0, at).split("+")[0] + email.slice(at);
+}
+function kodeGrenseNokkel(slag, hvem) {
+  return "auth:kodegrense:" + slag + ":" + hvem + ":" + kodeGrenseVindu();
+}
+async function kodeGrenseTeller(env, nokkel) {
+  try {
+    const raw = await env.ACCOUNTS_KV.get(nokkel);
+    const n = raw ? parseInt(raw, 10) : 0;
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  } catch (e) { return 0; }
+}
+async function kodeGrenseOpp(env, nokkel) {
+  try {
+    const n = await kodeGrenseTeller(env, nokkel);
+    await env.ACCOUNTS_KV.put(nokkel, String(n + 1), { expirationTtl: 3600 });
+  } catch (e) { /* mistet en telling, ikke en bruker */ }
+}
+async function kodeGrenseNaaidd(env, request, email) {
+  if (!env.ACCOUNTS_KV) return false;
+  if ((await kodeGrenseTeller(env, kodeGrenseNokkel("epost", email))) >= KODEGRENSE_PER_EPOST) return true;
+  if ((await kodeGrenseTeller(env, kodeGrenseNokkel("ip", klientIp(request)))) >= KODEGRENSE_PER_IP) return true;
+  return false;
+}
+async function kodeGrenseRegistrer(env, request, email) {
+  await kodeGrenseOpp(env, kodeGrenseNokkel("epost", email));
+  await kodeGrenseOpp(env, kodeGrenseNokkel("ip", klientIp(request)));
+}
+
 async function getUser(env, email) {
   const raw = await env.ACCOUNTS_KV.get("user:" + email);
   if (raw) { try { return JSON.parse(raw); } catch (e) {} }
@@ -169,6 +229,11 @@ export async function onRequestPost(context) {
   if (action === "request") {
     const email = normEmail(body.email);
     if (!validEmail(email)) return json({ error: "Ugyldig e-postadresse." }, 200);
+    /* Kodegrensen foerst: er den naadd, svarer vi noeytralt, noeyaktig
+       som om koden gikk ut, men ingen kode lages og ingen e-post sendes. */
+    const gEpost = grenseEpost(email);
+    if (await kodeGrenseNaaidd(env, request, gEpost)) return json({ ok: true, sent: true });
+    await kodeGrenseRegistrer(env, request, gEpost);
     const code = String(Math.floor(100000 + Math.random() * 900000));
     await env.ACCOUNTS_KV.put("code:" + email, JSON.stringify({ code, ts: Date.now() }), { expirationTtl: 600 });
     const sent = await sendCodeEmail(env, email, code);
