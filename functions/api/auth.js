@@ -2,19 +2,23 @@
  * LME Autopilot — konto + passordløs innlogging + kreditter.
  *
  * POST /api/auth  { action: "request", email }
- *   -> sender en 6-sifret engangskode på e-post (Resend). Returnerer devCode kun hvis DEV_AUTH=1.
+ *   -> sender en 6-sifret engangskode på e-post (Amazon SES, via den delte
+ *      sendemodulen i functions/_lib/sending.js). Returnerer devCode kun hvis DEV_AUTH=1.
  * POST /api/auth  { action: "verify", email, code }
  *   -> { token, account }  (oppretter konto ved første innlogging)
  * POST /api/auth  { action: "me", token }
  *   -> { account }
  *
- * Krever KV-binding ACCOUNTS_KV. Hemmeligheter: AUTH_SECRET (signering),
- * RESEND_API_KEY + EMAIL_FROM (e-postutsending). DEV_AUTH=1 returnerer koden i svaret for testing.
+ * Krever KV-binding ACCOUNTS_KV. Hemmeligheter: AUTH_SECRET (signering) og
+ * EMAIL_FROM (avsender). E-post sendes via Amazon SES; nøklene ligger i den
+ * delte KV-en (cfg:ses_*, satt av eieren på plattformens /ses-nokkel).
+ * DEV_AUTH=1 returnerer koden i svaret for testing.
  *
  * Kreditter gjelder video + bilde. Tildeling skjer (senere) automatisk via abonnement-webhook.
  */
 
 import { erEierEpost } from "../_lib/eier.js";
+import { sendEpost } from "../_lib/sending.js";
 
 function json(o, s) {
   return new Response(JSON.stringify(o), {
@@ -126,24 +130,31 @@ async function tilgangFor(env, email, user) {
   return { harApp: appKjopt || abonnement, appKjopt: appKjopt, eier: false };
 }
 
+/* Avsenderen kommer fra EMAIL_FROM, som før: enten "Navn <adresse>"
+   eller en ren adresse. Uten EMAIL_FROM brukes appens standard. */
+function avsenderFra(env) {
+  const standard = { from: "noreply@lmexplorers.com", fromName: "LME Autopilot" };
+  const raa = String((env && env.EMAIL_FROM) || "").trim();
+  if (!raa) return standard;
+  const m = raa.match(/^(.*?)\s*<([^>]+)>$/);
+  if (m) return { from: m[2].trim(), fromName: m[1].trim() || standard.fromName };
+  return { from: raa, fromName: standard.fromName };
+}
+
 async function sendCodeEmail(env, email, code) {
-  const key = env.RESEND_API_KEY;
-  if (!key) return false;
-  const from = env.EMAIL_FROM || "LME Autopilot <noreply@lmexplorers.com>";
+  const avs = avsenderFra(env);
   try {
-    const r = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-      body: JSON.stringify({
-        from, to: [email],
-        subject: "Innloggingskode: " + code,
-        html: `<div style="font-family:sans-serif;font-size:15px;color:#1A1A1A;">
+    const r = await sendEpost(env, {
+      to: email,
+      from: avs.from,
+      fromName: avs.fromName,
+      subject: "Innloggingskode: " + code,
+      html: `<div style="font-family:sans-serif;font-size:15px;color:#1A1A1A;">
           <p>Hei!</p><p>Koden din til LME Autopilot er:</p>
           <p style="font-size:30px;font-weight:800;letter-spacing:4px;color:#C81860;">${code}</p>
           <p style="color:#666;">Koden varer i 10 minutter. Hvis du ikke ba om den, kan du se bort fra denne e-posten.</p></div>`,
-      }),
     });
-    return r.ok;
+    return !!(r && r.ok);
   } catch (e) { return false; }
 }
 
@@ -163,7 +174,7 @@ export async function onRequestPost(context) {
     const sent = await sendCodeEmail(env, email, code);
     const out = { ok: true, sent };
     if (env.DEV_AUTH === "1") out.devCode = code; // kun for testing
-    if (!sent && env.DEV_AUTH !== "1") out.note = "E-postutsending er ikke konfigurert (RESEND_API_KEY mangler).";
+    if (!sent && env.DEV_AUTH !== "1") out.note = "E-postutsending er ikke konfigurert (SES er ikke skrudd på).";
     return json(out);
   }
 
