@@ -731,6 +731,7 @@ document.addEventListener('click',function(e){
     <div id="auth-step-email">
       <input type="email" id="auth-email-input" placeholder="you@email.com" autocomplete="email"/>
       <button class="auth-go" onclick="lmeSendCode()">Send code</button>
+      <div id="auth-ts" style="display:none;margin-top:12px;"></div>
     </div>
     <div id="auth-step-code" style="display:none;">
       <input type="text" id="auth-code-input" placeholder="6-digit code" inputmode="numeric" autocomplete="one-time-code"/>
@@ -743,6 +744,27 @@ document.addEventListener('click',function(e){
 const LME_TOKEN_KEY='lme_cs_token';
 function lmeToken(){ return localStorage.getItem(LME_TOKEN_KEY)||''; }
 async function lmeAuthApi(payload){ const r=await fetch('/api/auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); return r.json(); }
+/* Botsjekk (Turnstile, Cloudflare): Vises bare naar noeklene er lagt
+   inn paa plattformens /turnstile-nokkel. /api/turnstile-config svarer
+   sitekey: null til det er gjort, og da er _tsAktiv false og
+   innloggingen oppfører seg nøyaktig som før. Tokenet er engangs og
+   nullstilles etter hver kodebestilling. */
+var _tsToken='', _tsWidget=null, _tsAktiv=false;
+fetch('/api/turnstile-config').then(function(r){ return r.json(); }).then(function(cfg){
+  if(!cfg || !cfg.sitekey) return;
+  var s=document.createElement('script');
+  s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  s.async=true; s.defer=true;
+  s.onload=function(){
+    try{
+      _tsWidget=window.turnstile.render('#auth-ts',{sitekey:cfg.sitekey,callback:function(t){ _tsToken=t; },'expired-callback':function(){ _tsToken=''; },'error-callback':function(){ _tsToken=''; }});
+      _tsAktiv=true;
+      document.getElementById('auth-ts').style.display='block';
+    }catch(e){}
+  };
+  document.head.appendChild(s);
+}).catch(function(){});
+function _tsNullstill(){ _tsToken=''; try{ if(_tsWidget!==null && window.turnstile) window.turnstile.reset(_tsWidget); }catch(e){} }
 async function lmeAuthMe(){ const t=lmeToken(); if(!t) return null; try{ const d=await lmeAuthApi({action:'me',token:t}); window._lmeAuthFeil=false; return d.account||null; }catch(e){ window._lmeAuthFeil=true; return null; } }
 /* Kontoen tegnes i "Mer"-menyen. Den kalles både når du er innlogget og når
    du ikke er det, så menyen alltid viser riktig knapp. */
@@ -854,7 +876,7 @@ async function lmeSendCode(){
   const email=document.getElementById('auth-email-input').value.trim(); const msg=document.getElementById('auth-msg');
   if(!email){ msg.textContent='Enter your email.'; return; }
   msg.textContent='Sending code…';
-  const d=await lmeAuthApi({action:'request',email});
+  const d=await lmeAuthApi({action:'request',email,turnstileToken:_tsToken}); _tsNullstill();
   if(d.error){ msg.textContent=d.error; return; }
   window._lmeAuthEmail=email;
   document.getElementById('auth-step-email').style.display='none';

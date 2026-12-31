@@ -128,6 +128,37 @@ async function kodeGrenseRegistrer(env, request, email) {
   await kodeGrenseOpp(env, kodeGrenseNokkel("ip", klientIp(request)));
 }
 
+/* ---- Botsjekk (Turnstile) på kodeforespørsler (31. desember 2026)
+   Samme sjekk som plattformen fikk samme dag, av samme grunn: kode-
+   grensen bremser volumet, men stopper ikke selve bankingen. Uten et
+   gyldig token fra Cloudflares sjekk på innloggingssiden lages ingen
+   kode og ingen e-post sendes, og svaret er det samme nøytrale
+   ({ ok: true, sent: true }) som ved kodegrensen.
+   Hemmeligheten er den samme som plattformens og ligger under samme
+   nøkkelnavn i det delte KV-et (ACCOUNTS_KV er samme navnerom som
+   plattformens BUILDER_KV), lagt inn av eieren på plattformens
+   /turnstile-nokkel. Er den ikke lagt inn, er sjekken av og alt
+   oppfører seg som før, så innloggingen aldri brekker på halvveien. */
+const TURNSTILE_SECRET_KV = "cfg:turnstile_secret";
+const TURNSTILE_SITEVERIFY = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
+async function turnstileGyldig(env, request, token) {
+  let secret = "";
+  try { secret = String((await env.ACCOUNTS_KV.get(TURNSTILE_SECRET_KV)) || "").trim(); } catch (e) { secret = ""; }
+  if (!secret) return true;
+  const t = String(token || "").trim();
+  if (!t) return false;
+  try {
+    const form = new URLSearchParams();
+    form.append("secret", secret);
+    form.append("response", t);
+    const ip = klientIp(request);
+    if (ip && ip !== "ukjent") form.append("remoteip", ip);
+    const res = await fetch(TURNSTILE_SITEVERIFY, { method: "POST", body: form });
+    const data = await res.json().catch(() => null);
+    return !!(data && data.success === true);
+  } catch (e) { return false; }
+}
+
 async function getUser(env, email) {
   const raw = await env.ACCOUNTS_KV.get("user:" + email);
   if (raw) { try { return JSON.parse(raw); } catch (e) {} }
@@ -229,6 +260,10 @@ export async function onRequestPost(context) {
   if (action === "request") {
     const email = normEmail(body.email);
     if (!validEmail(email)) return json({ error: "Ugyldig e-postadresse." }, 200);
+    /* Botsjekk foerst: er Turnstile aktivert og tokenet mangler eller
+       er ugyldig, svarer vi noeytralt, noeyaktig som om koden gikk ut,
+       men ingen kode lages og ingen e-post sendes. */
+    if (!(await turnstileGyldig(env, request, body.turnstileToken || body["cf-turnstile-response"]))) return json({ ok: true, sent: true });
     /* Kodegrensen foerst: er den naadd, svarer vi noeytralt, noeyaktig
        som om koden gikk ut, men ingen kode lages og ingen e-post sendes. */
     const gEpost = grenseEpost(email);

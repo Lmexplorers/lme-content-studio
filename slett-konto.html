@@ -71,6 +71,7 @@ button.fare{background:#C0392B;}
       <label for="epost" data-no="E-postadressen du logger inn med" data-en="The email address you log in with">E-postadressen du logger inn med</label>
       <input type="email" id="epost" autocomplete="email" placeholder="deg@eksempel.no"/>
       <button class="knapp" id="knapp1" onclick="sendKode()" data-no="Send meg en kode" data-en="Send me a code">Send meg en kode</button>
+      <div id="ts-boks" style="display:none;margin-top:12px;"></div>
     </div>
 
     <div id="steg2" class="skjult">
@@ -136,19 +137,43 @@ function post(kropp){
   }).then(function(r){ return r.json(); });
 }
 
+/* Botsjekk (Turnstile, Cloudflare): Vises bare naar noeklene er lagt
+   inn paa plattformens /turnstile-nokkel. /api/turnstile-config svarer
+   sitekey: null til det er gjort, og da oppfører siden seg nøyaktig
+   som før. Tokenet er engangs og nullstilles etter hver bestilling. */
+var _tsToken = '', _tsWidget = null;
+fetch('/api/turnstile-config').then(function(r){ return r.json(); }).then(function(cfg){
+  if(!cfg || !cfg.sitekey) return;
+  var s = document.createElement('script');
+  s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  s.async = true; s.defer = true;
+  s.onload = function(){
+    try{
+      _tsWidget = window.turnstile.render('#ts-boks', { sitekey: cfg.sitekey,
+        callback: function(t){ _tsToken = t; },
+        'expired-callback': function(){ _tsToken = ''; },
+        'error-callback': function(){ _tsToken = ''; } });
+      document.getElementById('ts-boks').style.display = 'block';
+    }catch(e){}
+  };
+  document.head.appendChild(s);
+}).catch(function(){});
+function _tsNullstill(){ _tsToken = ''; try{ if(_tsWidget !== null && window.turnstile) window.turnstile.reset(_tsWidget); }catch(e){} }
+
 function sendKode(){
   var t = TEKST[lang];
   var e = document.getElementById('epost').value.trim().toLowerCase();
   if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)){ si(t.ugyldigEpost, 'feil'); return; }
   var k = document.getElementById('knapp1');
   k.disabled = true; si(t.sender);
-  post({ action: 'request', email: e }).then(function(r){
+  post({ action: 'request', email: e, turnstileToken: _tsToken }).then(function(r){
+    _tsNullstill();
     k.disabled = false;
     if(r && r.error){ si(r.error, 'feil'); return; }
     document.getElementById('steg2').classList.remove('skjult');
     document.getElementById('kode').focus();
     si(t.sendt, 'ok');
-  }).catch(function(){ k.disabled = false; si(t.feil, 'feil'); });
+  }).catch(function(){ _tsNullstill(); k.disabled = false; si(t.feil, 'feil'); });
 }
 
 function slett(){
